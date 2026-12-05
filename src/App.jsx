@@ -1,0 +1,190 @@
+import { useEffect, useState } from 'react';
+import { supabase } from './supabaseClient';
+import { Search, Plus, ExternalLink, Trash2, Edit2, Lock } from 'lucide-react';
+
+export default function App() {
+  const [participantes, setParticipantes] = useState([]);
+  const [sugestoes, setSugestoes] = useState([]);
+  const [config, setConfig] = useState({});
+  const [participanteAtivo, setParticipanteAtivo] = useState(null);
+  
+  const [novoParticipante, setNovoParticipante] = useState('');
+  const [novoPin, setNovoPin] = useState('');
+  
+  // Estados para o formulário de presentes
+  const [nomePresente, setNomePresente] = useState('');
+  const [linkPresente, setLinkPresente] = useState('');
+  const [observacoes, setObservacoes] = useState('');
+  const [pinTentativa, setPinTentativa] = useState('');
+  const [busca, setBusca] = useState('');
+
+  useEffect(() => {
+    carregarDados();
+
+    // Atualização em Tempo Real
+    const canal = supabase
+      .channel('schema-db-changes')
+      .on('postgres_changes', { event: '*', schema: 'public' }, () => {
+        carregarDados();
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(canal);
+    };
+  }, []);
+
+  async function carregarDados() {
+    const { data: configData } = await supabase.from('configuracoes').select('*').single();
+    if (configData) setConfig(configData);
+
+    const { data: partData } = await supabase.from('participantes').select('*');
+    if (partData) setParticipantes(partData);
+
+    const { data: sugData } = await supabase.from('sugestoes').select('*');
+    if (sugData) setSugestoes(sugData);
+  }
+
+  async function adicionarParticipante(e) {
+    e.preventDefault();
+    if (!novoParticipante || !novoPin) return alert('Preencha nome e um PIN de 4 dígitos!');
+    
+    await supabase.from('participantes').insert([
+      { nome: novoParticipante, pin: novoPin }
+    ]);
+    
+    setNovoParticipante('');
+    setNovoPin('');
+  }
+
+  async function adicionarPresente(e) {
+    e.preventDefault();
+    if (!participanteAtivo) return;
+    
+    if (participanteAtivo.pin !== pinTentativa) {
+      return alert('PIN incorreto! Você só pode editar a sua própria lista.');
+    }
+
+    await supabase.from('sugestoes').insert([{
+      participante_id: participanteAtivo.id,
+      nome_presente: nomePresente,
+      link: linkPresente,
+      observacoes: observacoes
+    }]);
+
+    setNomePresente(''); setLinkPresente(''); setObservacoes('');
+  }
+
+  async function removerPresente(idPresente) {
+    const pin = prompt('Digite o seu PIN para excluir:');
+    if (pin === participanteAtivo.pin) {
+      await supabase.from('sugestoes').delete().eq('id', idPresente);
+    } else {
+      alert('PIN incorreto!');
+    }
+  }
+
+  const presentesFiltrados = sugestoes
+    .filter(s => s.participante_id === participanteAtivo?.id)
+    .filter(s => s.nome_presente.toLowerCase().includes(busca.toLowerCase()));
+
+  return (
+    <div className="min-h-screen bg-slate-50 font-sans text-slate-800">
+      <header className="bg-blue-900 text-white p-6 shadow-md text-center">
+        <h1 className="text-2xl md:text-3xl font-bold">{config.nome_evento || 'Amigo Secreto'}</h1>
+        <p className="text-orange-400 mt-2 font-medium">
+          Valor Sugerido: {config.faixa_preco || 'Definir'}
+        </p>
+        <span className="text-xs text-blue-200 mt-2 flex justify-center items-center gap-1">
+          <span className="w-2 h-2 rounded-full bg-green-400 animate-pulse"></span>
+          Sincronizado em tempo real
+        </span>
+      </header>
+
+      <main className="max-w-5xl mx-auto p-4 grid md:grid-cols-3 gap-6 mt-6">
+        <aside className="md:col-span-1 bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+          <h2 className="text-lg font-bold text-blue-900 mb-4 border-b pb-2">Participantes</h2>
+          
+          <ul className="space-y-2 mb-6">
+            {participantes.map(p => (
+              <li key={p.id}>
+                <button 
+                  onClick={() => { setParticipanteAtivo(p); setPinTentativa(''); }}
+                  className={`w-full text-left px-4 py-3 rounded-lg transition-colors flex justify-between items-center ${participanteAtivo?.id === p.id ? 'bg-orange-500 text-white font-bold' : 'bg-slate-100 hover:bg-slate-200'}`}
+                >
+                  {p.nome}
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          <form onSubmit={adicionarParticipante} className="bg-blue-50 p-4 rounded-lg space-y-3">
+            <h3 className="font-semibold text-blue-900 text-sm">Entrar na Brincadeira</h3>
+            <input type="text" placeholder="Seu Nome" value={novoParticipante} onChange={e => setNovoParticipante(e.target.value)} className="w-full p-2 rounded border border-blue-200 text-sm focus:outline-none focus:border-orange-500" />
+            <input type="password" placeholder="Crie um PIN (4 dígitos)" value={novoPin} onChange={e => setNovoPin(e.target.value)} maxLength={4} className="w-full p-2 rounded border border-blue-200 text-sm focus:outline-none focus:border-orange-500" />
+            <button type="submit" className="w-full bg-blue-900 text-white p-2 rounded text-sm hover:bg-blue-800 transition">Adicionar Participante</button>
+          </form>
+        </aside>
+
+        <section className="md:col-span-2 bg-white p-4 md:p-6 rounded-xl shadow-sm border border-slate-200">
+          {!participanteAtivo ? (
+            <div className="h-full flex flex-col items-center justify-center text-slate-400 py-20">
+              <span className="text-4xl mb-4">🎁</span>
+              <p>Selecione um participante ao lado para ver a lista.</p>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-col md:flex-row justify-between md:items-center mb-6 gap-4">
+                <h2 className="text-xl font-bold text-blue-900">Lista de {participanteAtivo.nome}</h2>
+                <div className="relative">
+                  <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
+                  <input type="text" placeholder="Buscar presente..." value={busca} onChange={e => setBusca(e.target.value)} className="pl-9 pr-4 py-2 border rounded-full text-sm bg-slate-50 focus:outline-none focus:border-orange-500 w-full md:w-auto" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 mb-8">
+                {presentesFiltrados.length === 0 ? <p className="text-sm text-slate-500">Nenhum presente na lista ainda.</p> : null}
+                {presentesFiltrados.map(s => (
+                  <div key={s.id} className="p-4 border border-slate-100 bg-slate-50 rounded-lg flex flex-col md:flex-row justify-between md:items-center gap-4 hover:shadow-md transition">
+                    <div>
+                      <h3 className="font-bold text-slate-800">{s.nome_presente}</h3>
+                      {s.observacoes && <p className="text-sm text-slate-600 mt-1">{s.observacoes}</p>}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {s.link && (
+                        <a href={s.link} target="_blank" rel="noreferrer" className="text-xs bg-orange-100 text-orange-700 px-3 py-1.5 rounded-full font-semibold flex items-center gap-1 hover:bg-orange-200">
+                          <ExternalLink className="w-3 h-3" /> Ver na Loja
+                        </a>
+                      )}
+                      <button onClick={() => removerPresente(s.id)} className="text-red-400 hover:text-red-600 p-2"><Trash2 className="w-4 h-4"/></button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="bg-blue-900/5 p-4 md:p-6 rounded-xl border border-blue-100 mt-auto">
+                <h3 className="font-bold text-blue-900 flex items-center gap-2 mb-4"><Lock className="w-4 h-4 text-orange-500"/> Área de {participanteAtivo.nome}</h3>
+                <p className="text-xs text-slate-500 mb-4">Adicione presentes à sua lista inserindo o seu PIN de segurança.</p>
+                
+                <form onSubmit={adicionarPresente} className="space-y-4">
+                  <div className="grid md:grid-cols-2 gap-4">
+                    <input type="text" required placeholder="Nome do Presente" value={nomePresente} onChange={e => setNomePresente(e.target.value)} className="p-2 border rounded focus:border-orange-500 focus:outline-none" />
+                    <input type="url" placeholder="Link da Loja (opcional)" value={linkPresente} onChange={e => setLinkPresente(e.target.value)} className="p-2 border rounded focus:border-orange-500 focus:outline-none" />
+                  </div>
+                  <input type="text" placeholder="Observações (Tamanho, voltagem, cor...)" value={observacoes} onChange={e => setObservacoes(e.target.value)} className="w-full p-2 border rounded focus:border-orange-500 focus:outline-none" />
+                  
+                  <div className="flex gap-4 items-center border-t pt-4 border-slate-200">
+                    <input type="password" required placeholder="O seu PIN" value={pinTentativa} onChange={e => setPinTentativa(e.target.value)} maxLength={4} className="w-32 p-2 border rounded focus:border-orange-500 focus:outline-none text-center tracking-widest" />
+                    <button type="submit" className="flex-1 bg-orange-500 hover:bg-orange-600 text-white font-bold py-2 rounded flex items-center justify-center gap-2 transition">
+                      <Plus className="w-5 h-5" /> Adicionar à Lista
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}
