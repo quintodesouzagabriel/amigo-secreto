@@ -1,16 +1,28 @@
 import { useEffect, useState } from 'react';
 import { supabase } from './supabaseClient';
-import { Search, Plus, ExternalLink, Trash2, Lock, ImagePlus, X } from 'lucide-react';
+import { Search, Plus, ExternalLink, Trash2, Edit2, Lock, ImagePlus, X, Check } from 'lucide-react';
+
+const CONFIG_ID = '00000000-0000-0000-0000-000000000001';
 
 export default function App() {
   const [participantes, setParticipantes] = useState([]);
   const [sugestoes, setSugestoes] = useState([]);
-  const [config, setConfig] = useState({});
+  const [config, setConfig] = useState({
+    id: CONFIG_ID,
+    nome_evento: 'Amigo Secreto',
+    faixa_preco: 'R$ 70 a R$ 139'
+  });
   const [participanteAtivo, setParticipanteAtivo] = useState(null);
-  
+
+  // Estados para editar configurações direto na interface
+  const [editandoConfig, setEditandoConfig] = useState(false);
+  const [nomeEventoInput, setNomeEventoInput] = useState('');
+  const [faixaPrecoInput, setFaixaPrecoInput] = useState('');
+  const [salvandoConfig, setSalvandoConfig] = useState(false);
+
   const [novoParticipante, setNovoParticipante] = useState('');
   const [novoPin, setNovoPin] = useState('');
-  
+
   // Estados para o formulário de presentes
   const [nomePresente, setNomePresente] = useState('');
   const [linkPresente, setLinkPresente] = useState('');
@@ -38,14 +50,54 @@ export default function App() {
   }, []);
 
   async function carregarDados() {
-    const { data: configData } = await supabase.from('configuracoes').select('*').single();
-    if (configData) setConfig(configData);
+    const { data: configData } = await supabase
+      .from('configuracoes')
+      .select('*')
+      .eq('id', CONFIG_ID)
+      .maybeSingle();
+
+    if (configData) {
+      setConfig(configData);
+    }
 
     const { data: partData } = await supabase.from('participantes').select('*');
     if (partData) setParticipantes(partData);
 
     const { data: sugData } = await supabase.from('sugestoes').select('*');
     if (sugData) setSugestoes(sugData);
+  }
+
+  function abrirEdicaoConfig() {
+    setNomeEventoInput(config.nome_evento || 'Amigo Secreto');
+    setFaixaPrecoInput(config.faixa_preco || 'R$ 70 a R$ 139');
+    setEditandoConfig(true);
+  }
+
+  async function salvarConfiguracoes(e) {
+    e.preventDefault();
+    if (salvandoConfig) return;
+
+    setSalvandoConfig(true);
+    try {
+      const payload = {
+        id: CONFIG_ID,
+        nome_evento: nomeEventoInput.trim() || 'Amigo Secreto',
+        faixa_preco: faixaPrecoInput.trim() || 'Definir'
+      };
+
+      const { error } = await supabase
+        .from('configuracoes')
+        .upsert(payload, { onConflict: 'id' });
+
+      if (error) throw error;
+
+      setConfig(payload);
+      setEditandoConfig(false);
+    } catch (err) {
+      alert('Não foi possível salvar a configuração: ' + (err.message || 'erro desconhecido'));
+    } finally {
+      setSalvandoConfig(false);
+    }
   }
 
   function lidarComImagem(e) {
@@ -96,11 +148,11 @@ export default function App() {
   async function adicionarParticipante(e) {
     e.preventDefault();
     if (!novoParticipante || !novoPin) return alert('Preencha nome e um PIN de 4 dígitos!');
-    
+
     await supabase.from('participantes').insert([
       { nome: novoParticipante, pin: novoPin }
     ]);
-    
+
     setNovoParticipante('');
     setNovoPin('');
   }
@@ -108,7 +160,7 @@ export default function App() {
   async function adicionarPresente(e) {
     e.preventDefault();
     if (!participanteAtivo || enviando) return;
-    
+
     if (participanteAtivo.pin !== pinTentativa) {
       return alert('PIN incorreto! Você só pode editar a sua própria lista.');
     }
@@ -160,9 +212,59 @@ export default function App() {
     <div className="min-h-screen bg-slate-50 font-sans text-slate-800">
       <header className="bg-blue-900 text-white p-6 shadow-md text-center">
         <h1 className="text-2xl md:text-3xl font-bold">{config.nome_evento || 'Amigo Secreto'}</h1>
-        <p className="text-orange-400 mt-2 font-medium">
-          Valor Sugerido: {config.faixa_preco || 'Definir'}
-        </p>
+
+        {!editandoConfig ? (
+          <div className="mt-2 flex items-center justify-center gap-2">
+            <p className="text-orange-400 font-medium">
+              Valor Sugerido: {config.faixa_preco || 'Definir'}
+            </p>
+            <button
+              type="button"
+              onClick={abrirEdicaoConfig}
+              title="Editar valor sugerido e nome do evento"
+              className="inline-flex items-center gap-1 text-xs bg-blue-800 hover:bg-blue-700 text-orange-300 px-2.5 py-1 rounded-full transition"
+            >
+              <Edit2 className="w-3 h-3" /> Editar
+            </button>
+          </div>
+        ) : (
+          <form
+            onSubmit={salvarConfiguracoes}
+            className="mt-4 max-w-xl mx-auto bg-blue-950/70 p-4 rounded-xl border border-blue-700 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center"
+          >
+            <input
+              type="text"
+              placeholder="Nome do evento"
+              value={nomeEventoInput}
+              onChange={e => setNomeEventoInput(e.target.value)}
+              className="flex-1 p-2 rounded bg-white text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400"
+            />
+            <input
+              type="text"
+              placeholder="Ex: R$ 70 a R$ 139"
+              value={faixaPrecoInput}
+              onChange={e => setFaixaPrecoInput(e.target.value)}
+              className="flex-1 p-2 rounded bg-white text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400"
+            />
+            <div className="flex gap-2 justify-end">
+              <button
+                type="submit"
+                disabled={salvandoConfig}
+                className="inline-flex items-center justify-center gap-1 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-sm font-semibold px-3 py-2 rounded transition"
+              >
+                <Check className="w-4 h-4" /> {salvandoConfig ? 'A guardar...' : 'Guardar'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditandoConfig(false)}
+                className="inline-flex items-center justify-center bg-blue-800 hover:bg-blue-700 text-white text-sm px-2.5 py-2 rounded transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </form>
+        )}
+
         <span className="text-xs text-blue-200 mt-2 flex justify-center items-center gap-1">
           <span className="w-2 h-2 rounded-full bg-green-400 animate-pulse"></span>
           Sincronizado em tempo real
@@ -172,11 +274,11 @@ export default function App() {
       <main className="max-w-5xl mx-auto p-4 grid md:grid-cols-3 gap-6 mt-6">
         <aside className="md:col-span-1 bg-white p-4 rounded-xl shadow-sm border border-slate-200">
           <h2 className="text-lg font-bold text-blue-900 mb-4 border-b pb-2">Participantes</h2>
-          
+
           <ul className="space-y-2 mb-6">
             {participantes.map(p => (
               <li key={p.id}>
-                <button 
+                <button
                   onClick={() => { setParticipanteAtivo(p); setPinTentativa(''); limparImagem(); }}
                   className={`w-full text-left px-4 py-3 rounded-lg transition-colors flex justify-between items-center ${participanteAtivo?.id === p.id ? 'bg-orange-500 text-white font-bold' : 'bg-slate-100 hover:bg-slate-200'}`}
                 >
@@ -244,14 +346,14 @@ export default function App() {
               <div className="bg-blue-900/5 p-4 md:p-6 rounded-xl border border-blue-100 mt-auto">
                 <h3 className="font-bold text-blue-900 flex items-center gap-2 mb-4"><Lock className="w-4 h-4 text-orange-500"/> Área de {participanteAtivo.nome}</h3>
                 <p className="text-xs text-slate-500 mb-4">Adicione presentes à sua lista inserindo o seu PIN de segurança.</p>
-                
+
                 <form onSubmit={adicionarPresente} className="space-y-4">
                   <div className="grid md:grid-cols-2 gap-4">
                     <input type="text" required placeholder="Nome do Presente" value={nomePresente} onChange={e => setNomePresente(e.target.value)} className="p-2 border rounded focus:border-orange-500 focus:outline-none" />
                     <input type="url" placeholder="Link da Loja (opcional)" value={linkPresente} onChange={e => setLinkPresente(e.target.value)} className="p-2 border rounded focus:border-orange-500 focus:outline-none" />
                   </div>
                   <input type="text" placeholder="Observações (Tamanho, voltagem, cor...)" value={observacoes} onChange={e => setObservacoes(e.target.value)} className="w-full p-2 border rounded focus:border-orange-500 focus:outline-none" />
-                  
+
                   <div className="bg-white p-3 rounded-lg border border-dashed border-slate-300">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label htmlFor="input-imagem-presente" className="cursor-pointer inline-flex items-center gap-2 text-sm font-medium text-blue-900 hover:text-orange-600">
