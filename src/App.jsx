@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from './supabaseClient';
-import { Search, Plus, ExternalLink, Trash2, Edit2, Lock } from 'lucide-react';
+import { Search, Plus, ExternalLink, Trash2, Lock, ImagePlus, X } from 'lucide-react';
 
 export default function App() {
   const [participantes, setParticipantes] = useState([]);
@@ -15,6 +15,9 @@ export default function App() {
   const [nomePresente, setNomePresente] = useState('');
   const [linkPresente, setLinkPresente] = useState('');
   const [observacoes, setObservacoes] = useState('');
+  const [imagemArquivo, setImagemArquivo] = useState(null);
+  const [imagemPreview, setImagemPreview] = useState('');
+  const [enviando, setEnviando] = useState(false);
   const [pinTentativa, setPinTentativa] = useState('');
   const [busca, setBusca] = useState('');
 
@@ -45,6 +48,51 @@ export default function App() {
     if (sugData) setSugestoes(sugData);
   }
 
+  function lidarComImagem(e) {
+    const arquivo = e.target.files?.[0];
+    if (!arquivo) return;
+
+    if (!arquivo.type.startsWith('image/')) {
+      return alert('Selecione um ficheiro de imagem válido (JPG, PNG, WEBP).');
+    }
+
+    if (arquivo.size > 5 * 1024 * 1024) {
+      return alert('A imagem deve ter no máximo 5 MB.');
+    }
+
+    setImagemArquivo(arquivo);
+    setImagemPreview(URL.createObjectURL(arquivo));
+  }
+
+  function limparImagem() {
+    setImagemArquivo(null);
+    setImagemPreview('');
+    const inputFile = document.getElementById('input-imagem-presente');
+    if (inputFile) inputFile.value = '';
+  }
+
+  async function fazerUploadImagem(arquivo) {
+    const extensao = arquivo.name.split('.').pop()?.toLowerCase() || 'jpg';
+    const nomeUnico = `${participanteAtivo.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${extensao}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from('presentes')
+      .upload(nomeUnico, arquivo, {
+        cacheControl: '3600',
+        upsert: false
+      });
+
+    if (uploadError) {
+      throw uploadError;
+    }
+
+    const { data } = supabase.storage
+      .from('presentes')
+      .getPublicUrl(nomeUnico);
+
+    return data.publicUrl;
+  }
+
   async function adicionarParticipante(e) {
     e.preventDefault();
     if (!novoParticipante || !novoPin) return alert('Preencha nome e um PIN de 4 dígitos!');
@@ -59,20 +107,40 @@ export default function App() {
 
   async function adicionarPresente(e) {
     e.preventDefault();
-    if (!participanteAtivo) return;
+    if (!participanteAtivo || enviando) return;
     
     if (participanteAtivo.pin !== pinTentativa) {
       return alert('PIN incorreto! Você só pode editar a sua própria lista.');
     }
 
-    await supabase.from('sugestoes').insert([{
-      participante_id: participanteAtivo.id,
-      nome_presente: nomePresente,
-      link: linkPresente,
-      observacoes: observacoes
-    }]);
+    setEnviando(true);
 
-    setNomePresente(''); setLinkPresente(''); setObservacoes('');
+    try {
+      let imagemUrl = null;
+
+      if (imagemArquivo) {
+        imagemUrl = await fazerUploadImagem(imagemArquivo);
+      }
+
+      const { error } = await supabase.from('sugestoes').insert([{
+        participante_id: participanteAtivo.id,
+        nome_presente: nomePresente,
+        link: linkPresente,
+        observacoes: observacoes,
+        imagem_url: imagemUrl
+      }]);
+
+      if (error) throw error;
+
+      setNomePresente('');
+      setLinkPresente('');
+      setObservacoes('');
+      limparImagem();
+    } catch (err) {
+      alert('Não foi possível guardar o presente: ' + (err.message || 'erro desconhecido'));
+    } finally {
+      setEnviando(false);
+    }
   }
 
   async function removerPresente(idPresente) {
@@ -109,7 +177,7 @@ export default function App() {
             {participantes.map(p => (
               <li key={p.id}>
                 <button 
-                  onClick={() => { setParticipanteAtivo(p); setPinTentativa(''); }}
+                  onClick={() => { setParticipanteAtivo(p); setPinTentativa(''); limparImagem(); }}
                   className={`w-full text-left px-4 py-3 rounded-lg transition-colors flex justify-between items-center ${participanteAtivo?.id === p.id ? 'bg-orange-500 text-white font-bold' : 'bg-slate-100 hover:bg-slate-200'}`}
                 >
                   {p.nome}
@@ -145,46 +213,26 @@ export default function App() {
               <div className="grid grid-cols-1 gap-4 mb-8">
                 {presentesFiltrados.length === 0 ? <p className="text-sm text-slate-500">Nenhum presente na lista ainda.</p> : null}
                 {presentesFiltrados.map(s => (
-                  <div key={s.id} className="p-4 border border-slate-100 bg-slate-50 rounded-lg flex flex-col md:flex-row justify-between md:items-center gap-4 hover:shadow-md transition">
-                    <div>
-                      <h3 className="font-bold text-slate-800">{s.nome_presente}</h3>
-                      {s.observacoes && <p className="text-sm text-slate-600 mt-1">{s.observacoes}</p>}
+                  <div key={s.id} className="p-4 border border-slate-100 bg-slate-50 rounded-lg flex flex-col sm:flex-row justify-between sm:items-center gap-4 hover:shadow-md transition">
+                    <div className="flex items-start sm:items-center gap-4">
+                      {s.imagem_url && (
+                        <a href={s.imagem_url} target="_blank" rel="noreferrer" className="shrink-0">
+                          <img
+                            src={s.imagem_url}
+                            alt={s.nome_presente}
+                            className="w-20 h-20 object-cover rounded-lg border border-slate-200 bg-white"
+                          />
+                        </a>
+                      )}
+                      <div>
+                        <h3 className="font-bold text-slate-800">{s.nome_presente}</h3>
+                        {s.observacoes && <p className="text-sm text-slate-600 mt-1">{s.observacoes}</p>}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 self-end sm:self-center">
                       {s.link && (
                         <a href={s.link} target="_blank" rel="noreferrer" className="text-xs bg-orange-100 text-orange-700 px-3 py-1.5 rounded-full font-semibold flex items-center gap-1 hover:bg-orange-200">
                           <ExternalLink className="w-3 h-3" /> Ver na Loja
                         </a>
                       )}
-                      <button onClick={() => removerPresente(s.id)} className="text-red-400 hover:text-red-600 p-2"><Trash2 className="w-4 h-4"/></button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="bg-blue-900/5 p-4 md:p-6 rounded-xl border border-blue-100 mt-auto">
-                <h3 className="font-bold text-blue-900 flex items-center gap-2 mb-4"><Lock className="w-4 h-4 text-orange-500"/> Área de {participanteAtivo.nome}</h3>
-                <p className="text-xs text-slate-500 mb-4">Adicione presentes à sua lista inserindo o seu PIN de segurança.</p>
-                
-                <form onSubmit={adicionarPresente} className="space-y-4">
-                  <div className="grid md:grid-cols-2 gap-4">
-                    <input type="text" required placeholder="Nome do Presente" value={nomePresente} onChange={e => setNomePresente(e.target.value)} className="p-2 border rounded focus:border-orange-500 focus:outline-none" />
-                    <input type="url" placeholder="Link da Loja (opcional)" value={linkPresente} onChange={e => setLinkPresente(e.target.value)} className="p-2 border rounded focus:border-orange-500 focus:outline-none" />
-                  </div>
-                  <input type="text" placeholder="Observações (Tamanho, voltagem, cor...)" value={observacoes} onChange={e => setObservacoes(e.target.value)} className="w-full p-2 border rounded focus:border-orange-500 focus:outline-none" />
-                  
-                  <div className="flex gap-4 items-center border-t pt-4 border-slate-200">
-                    <input type="password" required placeholder="O seu PIN" value={pinTentativa} onChange={e => setPinTentativa(e.target.value)} maxLength={4} className="w-32 p-2 border rounded focus:border-orange-500 focus:outline-none text-center tracking-widest" />
-                    <button type="submit" className="flex-1 bg-orange-500 hover:bg-orange-600 text-white font-bold py-2 rounded flex items-center justify-center gap-2 transition">
-                      <Plus className="w-5 h-5" /> Adicionar à Lista
-                    </button>
-                  </div>
-                </form>
-              </div>
-            </>
-          )}
-        </section>
-      </main>
-    </div>
-  );
-}
+                      <button onClick={() => removerPresente(s.id)} className="text-red-400 hover:text-red-600 p-2"><Trash2 className="w-4 h-4"/></
