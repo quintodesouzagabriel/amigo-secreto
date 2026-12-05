@@ -235,4 +235,62 @@ export default function App() {
                           <ExternalLink className="w-3 h-3" /> Ver na Loja
                         </a>
                       )}
-                      <button onClick={() => removerPresente(s.id)} className="text-red-400 hover:text-red-600 p-2"><Trash2 className="w-4 h-4"/></
+                      <button onClick={() => removerPresente(s.id)} className="text-red-400 hover:text-red-600 p-2"><Trash2 className="w-4 h-4"/></button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="bg-blue-900/5 p-4 md:p-6 rounded-xl border border-blue-100 mt-auto">
+                <h3 className="font-bold text-blue-900 flex items-center gap-2 mb-4"><Lock className="w-4 h-4 text-orange-500"/> Área de {participanteAtivo.nome}</h3>
+                <p className="text-xs text-slate-500 mb-4">Adicione presentes à sua lista inserindo o seu PIN de segurança.</p>
+                
+                <form onSubmit={adicionarPresente} className="space-y-4">
+                  <div className="grid md:grid-cols-2 gap-4">
+                    <input type="text" required placeholder="Nome do Presente" value={nomePresente} onChange={e => setNomePresente(e.target.value)} className="p-2 border rounded focus:border-orange-500 focus:outline-none" />
+                    <input type="url" placeholder="Link da Loja (opcional)" value={linkPresente} onChange={e => setLinkPresente(e.target.value)} className="p-2 border rounded focus:border-orange-500 focus:outline-none" />
+                  </div>
+                  <input type="text" placeholder="Observações (Tamanho, voltagem, cor...)" value={observacoes} onChange={e => setObservacoes(e.target.value)} className="w-full p-2 border rounded focus:border-orange-500 focus:outline-none" />
+                  
+                  <div className="bg-white p-3 rounded-lg border border-dashed border-slate-300">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label htmlFor="input-imagem-presente" className="cursor-pointer inline-flex items-center gap-2 text-sm font-medium text-blue-900 hover:text-orange-600">
+                        <ImagePlus className="w-4 h-4 text-orange-500" />
+                        <span>{imagemArquivo ? 'Trocar foto do presente' : 'Adicionar foto do presente (opcional)'}</span>
+                      </label>
+                      {imagemArquivo && (
+                        <button type="button" onClick={limparImagem} className="text-xs text-red-500 hover:text-red-700 inline-flex items-center gap-1">
+                          <X className="w-3.5 h-3.5" /> Remover foto
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      id="input-imagem-presente"
+                      type="file"
+                      accept="image/*"
+                      onChange={lidarComImagem}
+                      className="hidden"
+                    />
+                    {imagemPreview && (
+                      <div className="mt-3 flex items-center gap-3">
+                        <img src={imagemPreview} alt="Pré-visualização" className="w-16 h-16 object-cover rounded border border-slate-200" />
+                        <span className="text-xs text-slate-600 truncate">{imagemArquivo?.name}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex gap-4 items-center border-t pt-4 border-slate-200">
+                    <input type="password" required placeholder="O seu PIN" value={pinTentativa} onChange={e => setPinTentativa(e.target.value)} maxLength={4} className="w-32 p-2 border rounded focus:border-orange-500 focus:outline-none text-center tracking-widest" />
+                    <button type="submit" disabled={enviando} className="flex-1 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-bold py-2 rounded flex items-center justify-center gap-2 transition">
+                      <Plus className="w-5 h-5" /> {enviando ? 'A guardar...' : 'Adicionar à Lista'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}
